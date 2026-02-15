@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Bubble Touch Battle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;500;700;900&family=Space+Mono:wght@400;700&display=swap"
+        rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #videoElement {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            z-index: 1;
+            transform: scaleX(-1);
+        }
+
+        #canvas3d {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        #ui-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        .ui-interactive {
+            pointer-events: auto;
+        }
+
+        .space-mono {
+            font-family: 'Space Mono', monospace;
+        }
+
+        .score-display {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(20px);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            text-shadow: 0 0 20px currentColor;
+        }
+
+        @keyframes popIn {
+            0% {
+                transform: scale(0);
+                opacity: 0;
+            }
+
+            50% {
+                transform: scale(1.1);
+            }
+
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        @keyframes float {
+
+            0%,
+            100% {
+                transform: translateY(0px);
+            }
+
+            50% {
+                transform: translateY(-15px);
+            }
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+
+            50% {
+                opacity: 0.8;
+                transform: scale(1.05);
+            }
+        }
+
+        @keyframes shimmer {
+            0% {
+                background-position: -200% center;
+            }
+
+            100% {
+                background-position: 200% center;
+            }
+        }
+
+        .animate-pop-in {
+            animation: popIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        .animate-pulse {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .btn-bubble {
+            background: linear-gradient(135deg,
+                    rgba(96, 165, 250, 0.3) 0%,
+                    rgba(147, 51, 234, 0.3) 100%);
+            backdrop-filter: blur(15px);
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px rgba(96, 165, 250, 0.3),
+                inset 0 0 20px rgba(255, 255, 255, 0.1);
+            transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-bubble::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg,
+                    transparent,
+                    rgba(255, 255, 255, 0.1),
+                    transparent);
+            animation: shimmer 3s infinite;
+        }
+
+        .btn-bubble:hover {
+            transform: scale(1.05);
+            border-color: rgba(255, 255, 255, 0.5);
+            box-shadow: 0 12px 48px rgba(96, 165, 250, 0.5),
+                inset 0 0 30px rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-bubble:active {
+            transform: scale(0.95);
+        }
+
+        .bubble-count-btn {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .bubble-count-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.4);
+            transform: scale(1.05);
+        }
+
+        .bubble-count-btn.selected {
+            background: linear-gradient(135deg, rgba(96, 165, 250, 0.5), rgba(147, 51, 234, 0.5));
+            border-color: rgba(255, 255, 255, 0.6);
+            box-shadow: 0 0 20px rgba(96, 165, 250, 0.5);
+        }
+
+        .win-text {
+            font-size: 5rem;
+            text-shadow:
+                0 0 10px currentColor,
+                0 0 20px currentColor,
+                0 0 40px currentColor,
+                0 0 80px currentColor;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .hint-text {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .fingertip-cursor {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            transition: all 0.05s ease-out;
+        }
+
+        .fingertip-left {
+            color: rgba(239, 68, 68, 1);
+            filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.8));
+        }
+
+        .fingertip-right {
+            color: rgba(59, 130, 246, 1);
+            filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.8));
+        }
+
+        @keyframes ripple {
+            0% {
+                transform: scale(1);
+                opacity: 1;
+            }
+
+            100% {
+                transform: scale(3);
+                opacity: 0;
+            }
+        }
+
+        .touch-ripple {
+            position: absolute;
+            border-radius: 50%;
+            animation: ripple 0.6s ease-out;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Webcam Video Background -->
+    <video id="videoElement" autoplay playsinline muted></video>
+
+    <!-- Three.js Canvas (Transparent) -->
+    <canvas id="canvas3d"></canvas>
+
+    <!-- Fingertip Cursors -->
+    <div id="fingertip-left" class="fingertip-cursor fingertip-left" style="display: none;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+            <path
+                d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" />
+        </svg>
+    </div>
+    <div id="fingertip-right" class="fingertip-cursor fingertip-right" style="display: none;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+            <path
+                d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" />
+        </svg>
+    </div>
+
+    <!-- UI Overlay -->
+    <div id="ui-overlay">
+        <!-- Score Display -->
+        <div class="flex justify-between items-start p-6 animate-pop-in">
+            <!-- Player 1 Score -->
+            <div class="score-display rounded-2xl px-8 py-4">
+                <div class="text-red-400 text-sm font-medium mb-1">PLAYER 1</div>
+                <div class="text-white text-5xl font-black space-mono" id="p1-score">0</div>
+                <div class="text-red-300 text-xs mt-1 opacity-75">Red Bubbles</div>
+            </div>
+
+            <!-- Player 2 Score -->
+            <div class="score-display rounded-2xl px-8 py-4">
+                <div class="text-blue-400 text-sm font-medium mb-1">PLAYER 2</div>
+                <div class="text-white text-5xl font-black space-mono" id="p2-score">0</div>
+                <div class="text-blue-300 text-xs mt-1 opacity-75">Blue Bubbles</div>
+            </div>
+        </div>
+
+        <!-- Center Content -->
+        <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center">
+            <!-- Start Screen -->
+            <div id="start-container" class="animate-float">
+                <div class="text-white text-2xl font-bold mb-6">Choose Bubble Count</div>
+
+                <!-- Bubble Count Selection -->
+                <div class="flex gap-4 justify-center mb-8">
+                    <button
+                        class="bubble-count-btn ui-interactive selected text-white text-xl font-bold px-8 py-4 rounded-2xl cursor-pointer"
+                        data-count="5">
+                        5
+                    </button>
+                    <button
+                        class="bubble-count-btn ui-interactive text-white text-xl font-bold px-8 py-4 rounded-2xl cursor-pointer"
+                        data-count="10">
+                        10
+                    </button>
+                    <button
+                        class="bubble-count-btn ui-interactive text-white text-xl font-bold px-8 py-4 rounded-2xl cursor-pointer"
+                        data-count="15">
+                        15
+                    </button>
+                    <button
+                        class="bubble-count-btn ui-interactive text-white text-xl font-bold px-8 py-4 rounded-2xl cursor-pointer"
+                        data-count="20">
+                        20
+                    </button>
+                </div>
+
+                <button id="start-btn"
+                    class="ui-interactive btn-bubble text-white text-3xl font-bold px-20 py-8 rounded-3xl cursor-pointer animate-pop-in">
+                    START BATTLE
+                </button>
+                <div class="text-white text-lg mt-6 opacity-75 animate-pulse">
+                    Point your finger at bubbles to pop them
+                </div>
+            </div>
+
+            <!-- Idle Hint -->
+            <div id="idle-hint" class="hidden hint-text text-white text-xl px-8 py-4 rounded-2xl animate-float">
+                ✋ Raise your hands to play
+            </div>
+
+            <!-- Win Message -->
+            <div id="win-message" class="hidden">
+                <div class="win-text font-black mb-8" id="winner-text"></div>
+                <button id="restart-btn"
+                    class="ui-interactive btn-bubble text-white text-2xl font-bold px-16 py-6 rounded-2xl cursor-pointer animate-pop-in">
+                    PLAY AGAIN
+                </button>
+            </div>
+        </div>
+
+        <!-- Loading -->
+        <div id="loading" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center">
+            <div class="text-white text-xl space-mono">Initializing AR System...</div>
+            <div class="mt-4 text-white text-sm opacity-75">Please allow camera access</div>
+        </div>
+    </div>
+
+    <script>
+        // ===== GAME STATE =====
+        const gameState = {
+            started: false,
+            player1Score: 0,
+            player2Score: 0,
+            bubbles: [],
+            particles: [],
+            fingertips: {
+                left: null,
+                right: null
+            },
+            noHandTimer: 0,
+            winner: null,
+            touchCooldown: {
+                left: 0,
+                right: 0
+            },
+            bubbleCount: 5 // Default bubble count
+        };
+
+        // ===== THREE.JS SETUP =====
+        let scene, camera, renderer;
+        let bubbleGeometry;
+        const raycaster = new THREE.Raycaster();
+        raycaster.params.Points.threshold = 0.3;
+
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 5;
+
+            renderer = new THREE.WebGLRenderer({
+                canvas: document.getElementById('canvas3d'),
+                alpha: true,
+                antialias: true
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x000000, 0);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+
+            const pointLight1 = new THREE.PointLight(0xff6b9d, 2, 50);
+            pointLight1.position.set(-5, 5, 5);
+            scene.add(pointLight1);
+
+            const pointLight2 = new THREE.PointLight(0x4d9eff, 2, 50);
+            pointLight2.position.set(5, 5, 5);
+            scene.add(pointLight2);
+
+            // Bubble geometry
+            bubbleGeometry = new THREE.SphereGeometry(0.4, 32, 32);
+        }
+
+        // ===== BUBBLE CREATION =====
+        function createBubbleMaterial(color) {
+            return new THREE.MeshPhongMaterial({
+                color: color,
+                emissive: color,
+                emissiveIntensity: 0.3,
+                shininess: 100,
+                transparent: true,
+                opacity: 0.85,
+                specular: 0xffffff
+            });
+        }
+
+        function spawnBubbles() {
+            gameState.bubbles = [];
+
+            const count = gameState.bubbleCount;
+
+            // Spawn red bubbles for Player 1
+            for (let i = 0; i < count; i++) {
+                const bubble = new THREE.Mesh(bubbleGeometry, createBubbleMaterial(0xff4444));
+                bubble.position.set(
+                    (Math.random() - 0.5) * 8,  // x: -4 to 4
+                    (Math.random() - 0.5) * 5,  // y: -2.5 to 2.5
+                    -0.5 - Math.random() * 1    // z: -0.5 to -1.5 (closer to camera)
+                );
+                bubble.userData = {
+                    team: 'red',
+                    floatOffset: Math.random() * Math.PI * 2,
+                    floatSpeed: 0.8 + Math.random() * 0.4,
+                    rotationSpeed: (Math.random() - 0.5) * 0.02,
+                    baseY: bubble.position.y,
+                    hp: 1
+                };
+                scene.add(bubble);
+                gameState.bubbles.push(bubble);
+            }
+
+            // Spawn blue bubbles for Player 2
+            for (let i = 0; i < count; i++) {
+                const bubble = new THREE.Mesh(bubbleGeometry, createBubbleMaterial(0x4444ff));
+                bubble.position.set(
+                    (Math.random() - 0.5) * 8,  // x: -4 to 4
+                    (Math.random() - 0.5) * 5,  // y: -2.5 to 2.5
+                    -0.5 - Math.random() * 1    // z: -0.5 to -1.5 (closer to camera)
+                );
+                bubble.userData = {
+                    team: 'blue',
+                    floatOffset: Math.random() * Math.PI * 2,
+                    floatSpeed: 0.8 + Math.random() * 0.4,
+                    rotationSpeed: (Math.random() - 0.5) * 0.02,
+                    baseY: bubble.position.y,
+                    hp: 1
+                };
+                scene.add(bubble);
+                gameState.bubbles.push(bubble);
+            }
+        }
+
+        // ===== PARTICLE SYSTEM =====
+        function createBubblePopParticles(position, color) {
+            const particleCount = 25;
+            const particleGeometry = new THREE.SphereGeometry(0.05, 8, 8);
+            const particleMaterial = new THREE.MeshBasicMaterial({
+                color: color,
+                transparent: true
+            });
+
+            for (let i = 0; i < particleCount; i++) {
+                const particle = new THREE.Mesh(particleGeometry, particleMaterial.clone());
+                particle.position.copy(position);
+
+                const speed = 0.08 + Math.random() * 0.12;
+                const angle = (Math.PI * 2 * i) / particleCount;
+                const randomAngle = angle + (Math.random() - 0.5) * 0.5;
+
+                particle.userData = {
+                    velocity: new THREE.Vector3(
+                        Math.cos(randomAngle) * speed,
+                        Math.sin(randomAngle) * speed,
+                        (Math.random() - 0.5) * speed
+                    ),
+                    lifetime: 60,
+                    gravity: -0.002
+                };
+
+                scene.add(particle);
+                gameState.particles.push(particle);
+            }
+        }
+
+        // ===== MEDIAPIPE SETUP =====
+        let hands;
+        const videoElement = document.getElementById('videoElement');
+        let smoothedPositions = {
+            left: { x: 0, y: 0, z: 0 },
+            right: { x: 0, y: 0, z: 0 }
+        };
+        const smoothingFactor = 0.4;
+
+        function initMediaPipe() {
+            hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 2,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            hands.onResults(onHandsResults);
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({ image: videoElement });
+                },
+                width: 1280,
+                height: 720
+            });
+
+            camera.start();
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function onHandsResults(results) {
+            // Reset fingertip data
+            gameState.fingertips.left = null;
+            gameState.fingertips.right = null;
+
+            // Hide fingertip cursors
+            document.getElementById('fingertip-left').style.display = 'none';
+            document.getElementById('fingertip-right').style.display = 'none';
+
+            if (!gameState.started) {
+                if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                    gameState.noHandTimer++;
+                    if (gameState.noHandTimer > 300) { // 5 seconds
+                        showIdleHint();
+                    }
+                } else {
+                    gameState.noHandTimer = 0;
+                    hideIdleHint();
+                }
+                return;
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                results.multiHandLandmarks.forEach((landmarks, index) => {
+                    const handedness = results.multiHandedness[index].label;
+                    const hand = handedness === 'Left' ? 'right' : 'left';
+
+                    // Get index fingertip (landmark 8)
+                    const indexTip = landmarks[8];
+
+                    // Convert to 3D world position with smoothing
+                    const worldPos = screenToWorld(indexTip.x, indexTip.y, indexTip.z);
+
+                    // Apply smoothing
+                    smoothedPositions[hand].x += (worldPos.x - smoothedPositions[hand].x) * smoothingFactor;
+                    smoothedPositions[hand].y += (worldPos.y - smoothedPositions[hand].y) * smoothingFactor;
+                    smoothedPositions[hand].z += (worldPos.z - smoothedPositions[hand].z) * smoothingFactor;
+
+                    const smoothedPos = new THREE.Vector3(
+                        smoothedPositions[hand].x,
+                        smoothedPositions[hand].y,
+                        smoothedPositions[hand].z
+                    );
+
+                    gameState.fingertips[hand] = smoothedPos;
+
+                    // Show fingertip cursor
+                    const cursorEl = document.getElementById(`fingertip-${hand}`);
+                    cursorEl.style.display = 'block';
+                    cursorEl.style.left = `${(1 - indexTip.x) * window.innerWidth}px`;
+                    cursorEl.style.top = `${indexTip.y * window.innerHeight}px`;
+
+                    // Check collision with bubbles
+                    if (gameState.touchCooldown[hand] <= 0) {
+                        checkFingertipCollision(smoothedPos, hand);
+                    }
+                });
+            }
+
+            // Decrease cooldowns
+            if (gameState.touchCooldown.left > 0) gameState.touchCooldown.left--;
+            if (gameState.touchCooldown.right > 0) gameState.touchCooldown.right--;
+        }
+
+        function screenToWorld(x, y, z) {
+            // Calculate aspect ratio
+            const aspect = window.innerWidth / window.innerHeight;
+
+            // Calculate vertical field of view
+            const vFOV = camera.fov * Math.PI / 180;
+
+            // Calculate visible height and width at Z distance
+            const targetZ = -1; // Position where bubbles are spawned
+            const visibleHeight = 2 * Math.tan(vFOV / 2) * Math.abs(targetZ - camera.position.z);
+            const visibleWidth = visibleHeight * aspect;
+
+            // Map screen coordinates to world coordinates
+            // Flip x for mirror effect
+            const worldX = (1 - x) * visibleWidth - visibleWidth / 2;
+            // Flip y (screen space is top=0, we want top=positive)
+            const worldY = (1 - y) * visibleHeight - visibleHeight / 2;
+            // Map z based on hand depth, keep near the bubble plane
+            const worldZ = targetZ + (z * 0.5); // Small z variation based on hand depth
+
+            return new THREE.Vector3(worldX, worldY, worldZ);
+        }
+
+        function checkFingertipCollision(fingertipPos, hand) {
+            const targetTeam = hand === 'left' ? 'red' : 'blue';
+            const collisionRadius = 1.0; // Collision radius in world units
+
+            for (let i = gameState.bubbles.length - 1; i >= 0; i--) {
+                const bubble = gameState.bubbles[i];
+
+                if (bubble.userData.team === targetTeam) {
+                    const dx = bubble.position.x - fingertipPos.x;
+                    const dy = bubble.position.y - fingertipPos.y;
+                    const dz = bubble.position.z - fingertipPos.z;
+
+                    // Weight X-Y distance more than Z distance
+                    const xyDistance = Math.sqrt(dx * dx + dy * dy);
+                    const effectiveDistance = xyDistance + Math.abs(dz) * 0.3;
+
+                    if (effectiveDistance < collisionRadius) {
+                        popBubble(bubble, hand);
+                        gameState.touchCooldown[hand] = 15; // Cooldown frames to prevent double-pop
+                        createTouchRipple(hand);
+                        break; // Only pop one bubble per frame
+                    }
+                }
+            }
+        }
+
+        function createTouchRipple(hand) {
+            const cursorEl = document.getElementById(`fingertip-${hand}`);
+            const ripple = document.createElement('div');
+            ripple.className = 'touch-ripple';
+            ripple.style.width = '30px';
+            ripple.style.height = '30px';
+            ripple.style.border = hand === 'left' ? '3px solid rgba(239, 68, 68, 0.8)' : '3px solid rgba(59, 130, 246, 0.8)';
+            ripple.style.left = cursorEl.style.left;
+            ripple.style.top = cursorEl.style.top;
+            ripple.style.transform = 'translate(-50%, -50%)';
+            document.getElementById('ui-overlay').appendChild(ripple);
+
+            setTimeout(() => ripple.remove(), 600);
+        }
+
+        function popBubble(bubble, hand) {
+            // Scale animation before pop
+            const originalScale = bubble.scale.clone();
+            bubble.scale.multiplyScalar(1.3);
+
+            setTimeout(() => {
+                const color = bubble.userData.team === 'red' ? 0xff4444 : 0x4444ff;
+                createBubblePopParticles(bubble.position, color);
+
+                scene.remove(bubble);
+                const index = gameState.bubbles.indexOf(bubble);
+                if (index > -1) {
+                    gameState.bubbles.splice(index, 1);
+                }
+
+                // Update score
+                if (bubble.userData.team === 'red') {
+                    gameState.player1Score++;
+                } else {
+                    gameState.player2Score++;
+                }
+                updateScore();
+                checkWinCondition();
+            }, 100);
+        }
+
+        // ===== ANIMATION LOOP =====
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const time = Date.now() * 0.001;
+
+            if (gameState.started && !gameState.winner) {
+                // Animate bubbles floating
+                gameState.bubbles.forEach(bubble => {
+                    bubble.position.y = bubble.userData.baseY +
+                        Math.sin(time * bubble.userData.floatSpeed + bubble.userData.floatOffset) * 0.3;
+                    bubble.rotation.y += bubble.userData.rotationSpeed;
+                    bubble.rotation.x += bubble.userData.rotationSpeed * 0.5;
+
+                    // Subtle scale pulse
+                    const scale = 1 + Math.sin(time * 2 + bubble.userData.floatOffset) * 0.05;
+                    bubble.scale.set(scale, scale, scale);
+                });
+            }
+
+            // Animate particles
+            gameState.particles.forEach((particle, index) => {
+                particle.position.add(particle.userData.velocity);
+                particle.userData.velocity.y += particle.userData.gravity;
+                particle.userData.lifetime--;
+                particle.material.opacity = particle.userData.lifetime / 60;
+
+                if (particle.userData.lifetime <= 0) {
+                    scene.remove(particle);
+                    gameState.particles.splice(index, 1);
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        // ===== UI FUNCTIONS =====
+        function startGame() {
+            gameState.started = true;
+            gameState.player1Score = 0;
+            gameState.player2Score = 0;
+            gameState.winner = null;
+
+            document.getElementById('start-container').style.display = 'none';
+            document.getElementById('win-message').classList.add('hidden');
+
+            spawnBubbles();
+            updateScore();
+        }
+
+        function updateScore() {
+            document.getElementById('p1-score').textContent = gameState.player1Score;
+            document.getElementById('p2-score').textContent = gameState.player2Score;
+        }
+
+        function checkWinCondition() {
+            const redBubbles = gameState.bubbles.filter(b => b.userData.team === 'red').length;
+            const blueBubbles = gameState.bubbles.filter(b => b.userData.team === 'blue').length;
+
+            if (redBubbles === 0) {
+                endGame('PLAYER 1 WINS', 'text-red-400');
+            } else if (blueBubbles === 0) {
+                endGame('PLAYER 2 WINS', 'text-blue-400');
+            }
+        }
+
+        function endGame(winnerText, colorClass) {
+            gameState.winner = winnerText;
+            gameState.started = false;
+
+            const winMessage = document.getElementById('win-message');
+            const winnerTextEl = document.getElementById('winner-text');
+
+            winnerTextEl.textContent = winnerText;
+            winnerTextEl.className = `win-text font-black mb-8 ${colorClass}`;
+
+            winMessage.classList.remove('hidden');
+
+            // Create confetti
+            const confettiColors = [0xff4444, 0x4444ff, 0xffff44, 0xff44ff, 0x44ff44];
+            for (let i = 0; i < 80; i++) {
+                setTimeout(() => {
+                    const pos = new THREE.Vector3(
+                        (Math.random() - 0.5) * 12,
+                        5 + Math.random() * 2,
+                        (Math.random() - 0.5) * 3
+                    );
+                    createBubblePopParticles(pos, confettiColors[Math.floor(Math.random() * confettiColors.length)]);
+                }, i * 30);
+            }
+        }
+
+        function showIdleHint() {
+            document.getElementById('idle-hint').classList.remove('hidden');
+        }
+
+        function hideIdleHint() {
+            document.getElementById('idle-hint').classList.add('hidden');
+        }
+
+        function restartGame() {
+            // Clear existing bubbles and particles
+            gameState.bubbles.forEach(bubble => scene.remove(bubble));
+            gameState.particles.forEach(particle => scene.remove(particle));
+
+            gameState.bubbles = [];
+            gameState.particles = [];
+
+            document.getElementById('start-container').style.display = 'block';
+            document.getElementById('win-message').classList.add('hidden');
+        }
+
+        // ===== EVENT LISTENERS =====
+
+        // Bubble count selection
+        document.querySelectorAll('.bubble-count-btn').forEach(btn => {
+            btn.addEventListener('click', function () {
+                // Remove selected class from all buttons
+                document.querySelectorAll('.bubble-count-btn').forEach(b => b.classList.remove('selected'));
+
+                // Add selected class to clicked button
+                this.classList.add('selected');
+
+                // Update game state
+                gameState.bubbleCount = parseInt(this.dataset.count);
+            });
+        });
+
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', restartGame);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ===== INITIALIZATION =====
+        initThreeJS();
+        initMediaPipe();
+        animate();
+    </script>
+</body>
+
+</html>
